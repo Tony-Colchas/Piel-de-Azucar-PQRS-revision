@@ -3,6 +3,8 @@ package co.edu.unal.apolo.persistencia;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 
 import co.edu.unal.apolo.dominio.EstadoSolicitud;
 import co.edu.unal.apolo.dominio.SolicitudCaso;
@@ -10,6 +12,11 @@ import co.edu.unal.apolo.dominio.TipoSolicitud;
 
 /** Acceso a datos de las solicitudes de escalar y delegar (CU-04-HU-03 y HU-04). Spring Data genera la implementación. */
 public interface SolicitudRepository extends JpaRepository<SolicitudCaso, Long> {
+
+    /** Borra todas las solicitudes de un caso (borrado definitivo del caso). */
+    @Modifying
+    @Query("delete from SolicitudCaso s where s.pqrs.id = :pqrsId")
+    void deleteByPqrsId(Long pqrsId);
 
     /** Sostiene la regla "una sola solicitud pendiente por caso y tipo". */
     boolean existsByPqrsIdAndTipoAndEstado(Long pqrsId, TipoSolicitud tipo, EstadoSolicitud estado);

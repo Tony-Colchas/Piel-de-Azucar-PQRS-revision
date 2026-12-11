@@ -147,9 +147,15 @@ public class PlantillaController {
         return "redirect:/plantillas";
     }
     @PostMapping("/{id}/eliminar")
-    public String eliminar(@PathVariable Long id, RedirectAttributes redireccion) {
-        plantillaService.eliminar(id);
-        redireccion.addFlashAttribute("mensajeOk", "Plantilla eliminada.");
+    public String eliminar(@PathVariable Long id,
+                           @RequestParam(name = "contrasena", required = false) String contrasena,
+                           Principal principal, RedirectAttributes redireccion) {
+        try {
+            plantillaService.eliminar(id, principal.getName(), contrasena);
+            redireccion.addFlashAttribute("mensajeOk", "Plantilla eliminada.");
+        } catch (ReglaNegocioException e) {
+            redireccion.addFlashAttribute("mensajeError", e.getMessage());
+        }
         return "redirect:/plantillas";
     }
 

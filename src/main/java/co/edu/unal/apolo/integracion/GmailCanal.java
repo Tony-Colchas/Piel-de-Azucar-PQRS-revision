@@ -83,6 +83,17 @@ public class GmailCanal implements CanalMensajeria {
         }
 
         javaMailSender.send(mime);
+        // Guarda el Message-ID del correo que acabamos de enviar: cuando el cliente responda, su In-Reply-To
+        // apuntará a este id y así podremos emparejar la respuesta con el caso correcto (hilo de conversación).
+        try {
+            String idSaliente = mime.getMessageID();
+            if (StringUtils.hasText(idSaliente)) {
+                mensaje.setIdMensajeExterno(idSaliente);
+            }
+        } catch (MessagingException e) {
+            LOG.warn("[GMAIL] No se pudo leer el Message-ID del correo enviado de la PQRS {}: {}",
+                    mensaje.getPqrs().getId(), e.getMessage());
+        }
         LOG.info("[GMAIL] Mensaje '{}' enviado a la persona cliente de la PQRS {} con {} adjunto(s) anexado(s)",
                 mensaje.getAsunto(), mensaje.getPqrs().getId(), anexos.size());
     }

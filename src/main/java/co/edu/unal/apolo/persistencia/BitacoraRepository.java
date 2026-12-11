@@ -5,11 +5,18 @@ import co.edu.unal.apolo.dominio.TipoAccion;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 
 /** Acceso a datos de RegistroBitacora. Spring Data genera la implementación. */
 public interface BitacoraRepository extends JpaRepository<RegistroBitacora, Long> {
 
     List<RegistroBitacora> findByPqrsIdOrderByFechaAsc(Long pqrsId);
+
+    /** Borra toda la bitácora de un caso (borrado definitivo del caso; destruye su auditoría). */
+    @Modifying
+    @Query("delete from RegistroBitacora r where r.pqrs.id = :pqrsId")
+    void deleteByPqrsId(Long pqrsId);
 
     List<RegistroBitacora> findByUsuarioId(Long usuarioId);
 

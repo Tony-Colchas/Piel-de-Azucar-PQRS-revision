@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import jakarta.validation.Valid;
@@ -108,9 +109,11 @@ public class OperadorController {
     }
 
     @PostMapping("/{id}/bloquear")
-    public String bloquear(@PathVariable Long id, Principal principal, RedirectAttributes redireccion) {
+    public String bloquear(@PathVariable Long id,
+                           @RequestParam(name = "contrasena", required = false) String contrasena,
+                           Principal principal, RedirectAttributes redireccion) {
         try {
-            Usuario usuario = operadorService.bloquear(id, principal.getName());
+            Usuario usuario = operadorService.bloquear(id, principal.getName(), contrasena);
             redireccion.addFlashAttribute("mensajeOk", "Usuario \"" + usuario.getNombre() + "\" bloqueado.");
         } catch (ReglaNegocioException e) {
             redireccion.addFlashAttribute("mensajeError", e.getMessage());

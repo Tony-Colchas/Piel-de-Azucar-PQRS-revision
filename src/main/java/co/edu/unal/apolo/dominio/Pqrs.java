@@ -31,6 +31,12 @@ public class Pqrs {
     @Column(name = "referencia_hilo", nullable = true, length = 255)
     private String referenciaHilo;
 
+    // Identidad del remitente en su canal (correo del cliente hoy; mañana teléfono de WhatsApp o usuario de
+    // Instagram). Respaldo para emparejar una respuesta con un caso abierto cuando el canal no trae cabeceras
+    // de hilo. Se llena al recibir el correo.
+    @Column(name = "identidad_remitente", nullable = true, length = 255)
+    private String identidadRemitente;
+
     @Column(nullable = true, length = 30)
     private String radicado;
 
@@ -122,6 +128,20 @@ public class Pqrs {
 
     public void setReferenciaHilo(String referenciaHilo) {
         this.referenciaHilo = referenciaHilo;
+    }
+
+    public String getIdentidadRemitente() {
+        return identidadRemitente;
+    }
+
+    public void setIdentidadRemitente(String identidadRemitente) {
+        this.identidadRemitente = identidadRemitente;
+    }
+
+    /** Un caso "abierto" admite que una respuesta del cliente se agregue a su conversación. Si está resuelto,
+     * una respuesta nueva debe crear un caso aparte (el canal queda abierto). */
+    public boolean estaAbierta() {
+        return estado != EstadoPqrs.RESUELTA;
     }
 
     public String getRadicado() {

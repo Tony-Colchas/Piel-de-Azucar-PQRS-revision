@@ -23,6 +23,9 @@ import co.edu.unal.apolo.dominio.TipoAutomatizacion;
 import co.edu.unal.apolo.dominio.TipoConsulta;
 import co.edu.unal.apolo.integracion.AdjuntoEntrante;
 import co.edu.unal.apolo.integracion.CanalMensajeria;
+import co.edu.unal.apolo.dominio.RegistroBitacora;
+import co.edu.unal.apolo.dominio.TipoAccion;
+import co.edu.unal.apolo.persistencia.BitacoraRepository;
 import co.edu.unal.apolo.persistencia.ClienteRepository;
 import co.edu.unal.apolo.persistencia.MensajeRepository;
 import co.edu.unal.apolo.persistencia.PlantillaRespuestaRepository;
@@ -49,6 +52,7 @@ public class RecepcionCorreoService {
     private final AdjuntoService adjuntoService;
     private final PlantillaRespuestaRepository plantillaRepository;
     private final NotificacionService notificacionService;
+    private final BitacoraRepository bitacoraRepository;
     private final Clock reloj;
     private final CanalMensajeria canal;
 
@@ -61,6 +65,7 @@ public class RecepcionCorreoService {
                                   AdjuntoService adjuntoService,
                                   PlantillaRespuestaRepository plantillaRepository,
                                   NotificacionService notificacionService,
+                                  BitacoraRepository bitacoraRepository,
                                   Clock reloj,
                                   CanalMensajeria canal) {
         this.clienteRepository = clienteRepository;
@@ -72,6 +77,7 @@ public class RecepcionCorreoService {
         this.adjuntoService = adjuntoService;
         this.plantillaRepository = plantillaRepository;
         this.notificacionService = notificacionService;
+        this.bitacoraRepository = bitacoraRepository;
         this.reloj = reloj;
         this.canal = canal;
     }
@@ -131,6 +137,9 @@ public class RecepcionCorreoService {
             pqrs.setReferenciaHilo(idExterno);
         }
         pqrs.setCanal(Canal.GMAIL);
+        // Identidad del remitente en su canal (hoy el correo; mañana el teléfono de WhatsApp o usuario de
+        // Instagram). Respaldo para emparejar una respuesta con este caso mientras siga abierto.
+        pqrs.setIdentidadRemitente(correo);
         pqrs.setFechaLlegada(ahora);
         pqrs.setAsunto(asunto.strip());
         pqrs.setEstado(EstadoPqrs.PENDIENTE);
@@ -148,6 +157,9 @@ public class RecepcionCorreoService {
         entrante.setCuerpo(cuerpo.strip());
         entrante.setDireccion(DireccionMensaje.ENTRANTE);
         entrante.setAutomatico(false);
+        if (StringUtils.hasText(idExterno)) {
+            entrante.setIdMensajeExterno(idExterno);
+        }
         mensajeRepository.save(entrante);
 
         guardarAdjuntos(entrante, adjuntos);
@@ -169,6 +181,41 @@ public class RecepcionCorreoService {
         canal.enviar(confirmacion);
 
         return pqrs;
+    }
+
+    /**
+     * Agrega la respuesta de una persona cliente como un nuevo mensaje ENTRANTE de un caso que ya existe y sigue
+     * abierto, en vez de crear una PQRS nueva (hilo de conversación). No envía un acuse (ya se envió al abrir el
+     * caso) ni recalcula el plazo ni la automatización: solo suma el mensaje, sus adjuntos y deja constancia en la
+     * bitácora. Si el caso estaba en {@code DELEGADA} o {@code ESCALADA} no cambia de estado; el responsable
+     * actual verá el mensaje nuevo en su conversación. Se usa cuando el correo entrante se empareja con un caso
+     * abierto por las cabeceras de hilo o por la identidad del remitente.
+     */
+    @Transactional
+    public void agregarRespuestaCliente(Pqrs pqrs, String asunto, String cuerpo, String idExterno,
+                                        List<AdjuntoEntrante> adjuntos) {
+        LocalDateTime ahora = LocalDateTime.now(reloj);
+        Mensaje entrante = new Mensaje();
+        entrante.setPqrs(pqrs);
+        entrante.setFecha(ahora);
+        entrante.setAsunto(StringUtils.hasText(asunto) ? asunto.strip() : pqrs.getAsunto());
+        entrante.setCuerpo(cuerpo == null ? "" : cuerpo.strip());
+        entrante.setDireccion(DireccionMensaje.ENTRANTE);
+        entrante.setAutomatico(false);
+        if (StringUtils.hasText(idExterno)) {
+            entrante.setIdMensajeExterno(idExterno);
+        }
+        mensajeRepository.save(entrante);
+
+        guardarAdjuntos(entrante, adjuntos);
+
+        RegistroBitacora registro = new RegistroBitacora();
+        registro.setFecha(ahora);
+        registro.setAccion(TipoAccion.MENSAJE_RECIBIDO);
+        registro.setMotivo("La persona cliente respondió en el caso " + pqrs.getRadicado());
+        registro.setPqrs(pqrs);
+        registro.setUsuario(null);
+        bitacoraRepository.save(registro);
     }
 
     /**

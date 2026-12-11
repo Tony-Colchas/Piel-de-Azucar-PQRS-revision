@@ -250,3 +250,37 @@ ALTER TABLE notificacion DROP CONSTRAINT IF EXISTS ck_notificacion_tipo;
 ALTER TABLE notificacion ADD CONSTRAINT ck_notificacion_tipo CHECK (tipo IN ('AUTOMATIZACION_PENDIENTE',
     'CASO_CRITICO', 'CASO_ESCALADO', 'CASO_DELEGADO', 'PLAZO_PROXIMO', 'CASO_VENCIDO', 'SOLICITUD_ESCALAMIENTO',
     'SOLICITUD_DELEGACION', 'SOLICITUD_RESUELTA'));
+
+-- =====================================================================
+-- Hilos de conversación, archivar por usuario y borrado definitivo.
+-- =====================================================================
+
+-- Hilos entrantes (CU-01-HU-02 ampliado): cada mensaje guarda su propio Message-ID (tanto el del correo
+-- entrante como el del correo saliente que envía APOLO) para poder emparejar una respuesta del cliente con el
+-- caso correcto por las cabeceras In-Reply-To / References. Es genérico por canal: en Gmail es el Message-ID
+-- SMTP; cuando se conecten WhatsApp o Instagram será el identificador del mensaje de esa plataforma.
+ALTER TABLE mensaje ADD COLUMN IF NOT EXISTS id_mensaje_externo VARCHAR(255);
+CREATE INDEX IF NOT EXISTS ix_mensaje_id_externo ON mensaje (id_mensaje_externo);
+
+-- Identidad del remitente por canal (correo, teléfono de WhatsApp, usuario de Instagram...) para el respaldo
+-- de emparejamiento cuando el canal no trae cabeceras de hilo. Hoy coincide con el correo del cliente.
+ALTER TABLE pqrs ADD COLUMN IF NOT EXISTS identidad_remitente VARCHAR(255);
+
+-- Casos archivados por usuario (archivar es por bandeja, no un estado global del caso). Un operador que
+-- archiva un caso solo lo oculta de SU bandeja; en la del Admin sigue visible. Solo se archivan casos RESUELTA.
+CREATE TABLE IF NOT EXISTS caso_archivado (
+    usuario_id   BIGINT    NOT NULL,
+    pqrs_id      BIGINT    NOT NULL,
+    archivado_en TIMESTAMP NOT NULL,
+    CONSTRAINT pk_caso_archivado PRIMARY KEY (usuario_id, pqrs_id),
+    CONSTRAINT fk_caso_archivado_usuario FOREIGN KEY (usuario_id) REFERENCES usuario (id),
+    CONSTRAINT fk_caso_archivado_pqrs    FOREIGN KEY (pqrs_id)    REFERENCES pqrs (id)
+);
+CREATE INDEX IF NOT EXISTS ix_caso_archivado_usuario ON caso_archivado (usuario_id);
+
+-- Nuevos valores de TipoAccion: mensaje del cliente agregado a un caso existente (hilo) y borrado definitivo.
+ALTER TABLE registro_bitacora DROP CONSTRAINT IF EXISTS ck_bitacora_accion;
+ALTER TABLE registro_bitacora ADD CONSTRAINT ck_bitacora_accion CHECK (accion IN ('CASO_TOMADO', 'RESPUESTA_ENVIADA',
+    'ESCALADA', 'DELEGADA', 'PRIORIDAD_CAMBIADA', 'OPERADOR_BLOQUEADO', 'CASO_RESUELTO', 'PASO_PROTOCOLO_COMPLETADO',
+    'NOTA_INTERNA', 'AUTOMATIZACION_CONFIRMADA', 'AUTOMATIZACION_DESCARTADA', 'SOLICITUD_ESCALAMIENTO',
+    'SOLICITUD_DELEGACION', 'SOLICITUD_RESUELTA', 'MENSAJE_RECIBIDO', 'CASO_ELIMINADO'));

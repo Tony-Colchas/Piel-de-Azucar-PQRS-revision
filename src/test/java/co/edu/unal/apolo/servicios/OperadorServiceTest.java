@@ -33,6 +33,7 @@ class OperadorServiceTest {
     @Mock private UsuarioRepository usuarioRepository;
     @Mock private BitacoraRepository bitacoraRepository;
     @Mock private PasswordEncoder codificadorDeClaves;
+    @Mock private VerificacionAdminService verificacionAdmin;
 
     private final Clock reloj = Clock.fixed(Instant.parse("2026-01-15T10:00:00Z"), ZoneId.of("America/Bogota"));
 
@@ -40,7 +41,8 @@ class OperadorServiceTest {
 
     @BeforeEach
     void preparar() {
-        servicio = new OperadorService(usuarioRepository, bitacoraRepository, codificadorDeClaves, reloj);
+        servicio = new OperadorService(usuarioRepository, bitacoraRepository, codificadorDeClaves,
+                verificacionAdmin, reloj);
     }
 
     @Test
@@ -174,7 +176,7 @@ class OperadorServiceTest {
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(objetivo));
         when(usuarioRepository.findByCorreo("paula@pieldeazucar.co")).thenReturn(Optional.of(ejecutor));
 
-        servicio.bloquear(2L, "paula@pieldeazucar.co");
+        servicio.bloquear(2L, "paula@pieldeazucar.co", "clave");
 
         assertThat(objetivo.isBloqueado()).isTrue();
         verify(usuarioRepository).save(objetivo);
@@ -194,7 +196,7 @@ class OperadorServiceTest {
         when(usuarioRepository.findById(1L)).thenReturn(Optional.of(yo));
         when(usuarioRepository.findByCorreo("paula@pieldeazucar.co")).thenReturn(Optional.of(yo));
 
-        assertThatThrownBy(() -> servicio.bloquear(1L, "paula@pieldeazucar.co"))
+        assertThatThrownBy(() -> servicio.bloquear(1L, "paula@pieldeazucar.co", "clave"))
                 .isInstanceOf(ReglaNegocioException.class)
                 .hasMessage("No puedes bloquear tu propio usuario");
         verify(bitacoraRepository, never()).save(any());
@@ -208,7 +210,7 @@ class OperadorServiceTest {
         when(usuarioRepository.findByCorreo("paula@pieldeazucar.co")).thenReturn(Optional.of(ejecutor));
         when(usuarioRepository.countByRolAndBloqueadoFalse(Rol.ADMIN)).thenReturn(1L);
 
-        assertThatThrownBy(() -> servicio.bloquear(3L, "paula@pieldeazucar.co"))
+        assertThatThrownBy(() -> servicio.bloquear(3L, "paula@pieldeazucar.co", "clave"))
                 .isInstanceOf(ReglaNegocioException.class)
                 .hasMessage("No puedes bloquear al último Admin activo");
         verify(bitacoraRepository, never()).save(any());
@@ -222,7 +224,7 @@ class OperadorServiceTest {
         when(usuarioRepository.findByCorreo("paula@pieldeazucar.co")).thenReturn(Optional.of(ejecutor));
         when(usuarioRepository.countByRolAndBloqueadoFalse(Rol.ADMIN)).thenReturn(2L);
 
-        servicio.bloquear(3L, "paula@pieldeazucar.co");
+        servicio.bloquear(3L, "paula@pieldeazucar.co", "clave");
 
         assertThat(objetivo.isBloqueado()).isTrue();
         verify(bitacoraRepository).save(any(RegistroBitacora.class));
@@ -233,7 +235,7 @@ class OperadorServiceTest {
         Usuario objetivo = usuario(2L, "Operador2", "operador2@pieldeazucar.co", Rol.OPERADOR, true);
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(objetivo));
 
-        assertThatThrownBy(() -> servicio.bloquear(2L, "paula@pieldeazucar.co"))
+        assertThatThrownBy(() -> servicio.bloquear(2L, "paula@pieldeazucar.co", "clave"))
                 .isInstanceOf(ReglaNegocioException.class)
                 .hasMessage("El usuario ya está bloqueado");
         verify(bitacoraRepository, never()).save(any());
@@ -245,7 +247,7 @@ class OperadorServiceTest {
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(objetivo));
         when(usuarioRepository.findByCorreo("nadie@pieldeazucar.co")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> servicio.bloquear(2L, "nadie@pieldeazucar.co"))
+        assertThatThrownBy(() -> servicio.bloquear(2L, "nadie@pieldeazucar.co", "clave"))
                 .isInstanceOf(RecursoNoEncontradoException.class);
     }
 

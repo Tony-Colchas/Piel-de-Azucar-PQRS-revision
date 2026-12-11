@@ -41,6 +41,12 @@ public class Mensaje {
     @Column(nullable = false)
     private boolean automatico;
 
+    // Message-ID propio de este mensaje en el canal (el del correo entrante, o el del saliente que envía APOLO).
+    // Sirve para emparejar una respuesta del cliente con el caso correcto por In-Reply-To / References. Puede ser
+    // null en mensajes del simulador o cuando el canal no expone identificador por mensaje.
+    @Column(name = "id_mensaje_externo", nullable = true, length = 255)
+    private String idMensajeExterno;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "autor_id", nullable = true)
     private Usuario autor;
@@ -99,6 +105,14 @@ public class Mensaje {
 
     public void setAutomatico(boolean automatico) {
         this.automatico = automatico;
+    }
+
+    public String getIdMensajeExterno() {
+        return idMensajeExterno;
+    }
+
+    public void setIdMensajeExterno(String idMensajeExterno) {
+        this.idMensajeExterno = idMensajeExterno;
     }
 
     public Usuario getAutor() {

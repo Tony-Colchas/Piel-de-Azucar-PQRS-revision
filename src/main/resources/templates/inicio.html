@@ -9,7 +9,15 @@
 <body>
 <header th:replace="~{fragmentos :: cabecera(${usuario})}"></header>
 <main>
-    <div class="mensaje ok" th:if="${mensajeOk}" th:text="${mensajeOk}">Listo</div>
+    <!-- Aviso de "Caso archivado" con opción de deshacer (CU-00). Con JS desaparece solo a los 3 s; sin JS queda
+         como un aviso normal con el botón "Deshacer" siempre disponible (mejora progresiva). -->
+    <div class="aviso-deshacer" th:if="${archivadoId != null}" data-deshacer data-segundos="3" role="status">
+        <span th:text="${mensajeOk} ?: 'Caso archivado.'">Caso archivado.</span>
+        <form th:action="@{/pqrs/{id}/desarchivar(id=${archivadoId})}" method="post">
+            <button type="submit" class="enlace-boton">Deshacer</button>
+        </form>
+    </div>
+    <div class="mensaje ok" th:if="${mensajeOk != null and archivadoId == null}" th:text="${mensajeOk}">Listo</div>
     <div class="mensaje error" th:if="${mensajeError}" th:text="${mensajeError}">Error</div>
     <div class="mensaje info" th:if="${mensajeInfo}" th:text="${mensajeInfo}">Info</div>
 
@@ -136,6 +144,7 @@
                 <th>Estado</th>
                 <th>Responsable</th>
                 <th>Fecha límite</th>
+                <th><span class="sr-only">Acciones</span></th>
             </tr>
             </thead>
             <tbody>
@@ -170,9 +179,20 @@
                     <small class="plazo" th:if="${r.pqrs().estado.name() != 'RESUELTA' and !r.vencida()}"
                            th:text="${r.diasAbsolutos()} + ' día(s) hábil(es)'">5 días</small>
                 </td>
+                <td class="celda-acciones">
+                    <!-- Archivar: solo casos resueltos, oculta el caso de MI bandeja. Sin contraseña.
+                         El botón de deshacer de 3 s lo arma apolo.js al mostrar el aviso tras archivar. -->
+                    <form th:if="${r.pqrs().estado.name() == 'RESUELTA'}"
+                          th:action="@{/pqrs/{id}/archivar(id=${r.pqrs().id})}" method="post" class="form-archivar">
+                        <button type="submit" class="enlace-boton" title="Archivar en mi bandeja"
+                                aria-label="Archivar en mi bandeja">
+                            <svg th:replace="~{fragmentos :: icono('archivar')}"></svg>
+                        </button>
+                    </form>
+                </td>
             </tr>
             <tr th:if="${pagina.empty}">
-                <td colspan="8" class="sin-resultados">
+                <td colspan="9" class="sin-resultados">
                     No se encontraron casos con estos filtros.
                     <a class="boton secundario" th:href="@{/}">Limpiar filtros</a>
                 </td>

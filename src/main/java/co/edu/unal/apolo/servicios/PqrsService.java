@@ -34,10 +34,16 @@ import co.edu.unal.apolo.dominio.RegistroBitacora;
 import co.edu.unal.apolo.dominio.Rol;
 import co.edu.unal.apolo.dominio.TipoAccion;
 import co.edu.unal.apolo.dominio.Usuario;
+import co.edu.unal.apolo.dominio.CasoArchivado;
+import co.edu.unal.apolo.integracion.AlmacenArchivos;
 import co.edu.unal.apolo.integracion.CanalMensajeria;
+import co.edu.unal.apolo.persistencia.AdjuntoRepository;
 import co.edu.unal.apolo.persistencia.BitacoraRepository;
+import co.edu.unal.apolo.persistencia.CasoArchivadoRepository;
 import co.edu.unal.apolo.persistencia.MensajeRepository;
+import co.edu.unal.apolo.persistencia.NotificacionRepository;
 import co.edu.unal.apolo.persistencia.PqrsRepository;
+import co.edu.unal.apolo.persistencia.SolicitudRepository;
 import co.edu.unal.apolo.persistencia.UsuarioRepository;
 import co.edu.unal.apolo.servicios.DetalleCaso.MensajeVista;
 import co.edu.unal.apolo.servicios.DetalleCaso.OperadorDestino;
@@ -66,29 +72,47 @@ public class PqrsService {
     private final UsuarioRepository usuarioRepository;
     private final MensajeRepository mensajeRepository;
     private final BitacoraRepository bitacoraRepository;
+    private final AdjuntoRepository adjuntoRepository;
+    private final NotificacionRepository notificacionRepository;
+    private final SolicitudRepository solicitudRepository;
+    private final CasoArchivadoRepository casoArchivadoRepository;
+    private final AlmacenArchivos almacenArchivos;
     private final CanalMensajeria canal;
     private final DiasHabilesService diasHabiles;
     private final AdjuntoService adjuntoService;
     private final NotificacionService notificacionService;
+    private final VerificacionAdminService verificacionAdmin;
     private final Clock reloj;
 
     public PqrsService(PqrsRepository pqrsRepository,
                        UsuarioRepository usuarioRepository,
                        MensajeRepository mensajeRepository,
                        BitacoraRepository bitacoraRepository,
+                       AdjuntoRepository adjuntoRepository,
+                       NotificacionRepository notificacionRepository,
+                       SolicitudRepository solicitudRepository,
+                       CasoArchivadoRepository casoArchivadoRepository,
+                       AlmacenArchivos almacenArchivos,
                        CanalMensajeria canal,
                        DiasHabilesService diasHabiles,
                        AdjuntoService adjuntoService,
                        NotificacionService notificacionService,
+                       VerificacionAdminService verificacionAdmin,
                        Clock reloj) {
         this.pqrsRepository = pqrsRepository;
         this.usuarioRepository = usuarioRepository;
         this.mensajeRepository = mensajeRepository;
         this.bitacoraRepository = bitacoraRepository;
+        this.adjuntoRepository = adjuntoRepository;
+        this.notificacionRepository = notificacionRepository;
+        this.solicitudRepository = solicitudRepository;
+        this.casoArchivadoRepository = casoArchivadoRepository;
+        this.almacenArchivos = almacenArchivos;
         this.canal = canal;
         this.diasHabiles = diasHabiles;
         this.adjuntoService = adjuntoService;
         this.notificacionService = notificacionService;
+        this.verificacionAdmin = verificacionAdmin;
         this.reloj = reloj;
     }
 
@@ -112,6 +136,7 @@ public class PqrsService {
         FiltroPqrs efectivo = filtro == null ? FiltroPqrs.vacio() : filtro;
         Usuario usuario = buscarUsuario(correoUsuario);
         Specification<Pqrs> especificacion = visibilidadPorRol(usuario)
+                .and(noArchivadosPor(usuario))
                 .and(filtroResponsable(efectivo.responsable(), usuario))
                 .and(texto(efectivo.q()))
                 .and(igual("prioridad", efectivo.prioridad()))
@@ -129,6 +154,83 @@ public class PqrsService {
                 .map(caso -> new ResumenPqrs(caso, diasHabiles.diasHabilesRestantes(hoy, caso.getFechaLimite())));
     }
 
+    /**
+     * Archiva un caso en la bandeja de quien lo pide (CU-00, archivar por usuario). Solo se pueden archivar casos
+     * RESUELTA y solo casos que el usuario pueda ver (si no, 404). El usuario debe poder ejecutarlo (Operador o
+     * Admin); no pide contraseña. Si ya estaba archivado por ese usuario, no hace nada (idempotente). Archivar es
+     * por usuario: no cambia el estado del caso ni afecta la bandeja de los demás.
+     */
+    @Transactional
+    public void archivar(Long pqrsId, String correoUsuario) {
+        Usuario usuario = buscarUsuario(correoUsuario);
+        Pqrs pqrs = buscarPorId(pqrsId);
+        verificarVisibilidad(pqrs, usuario, pqrsId);
+        if (pqrs.getEstado() != EstadoPqrs.RESUELTA) {
+            throw new ReglaNegocioException("Solo se pueden archivar casos ya resueltos");
+        }
+        if (casoArchivadoRepository.existsByUsuarioIdAndPqrsId(usuario.getId(), pqrsId)) {
+            return;
+        }
+        casoArchivadoRepository.save(new CasoArchivado(usuario.getId(), pqrsId, LocalDateTime.now(reloj)));
+    }
+
+    /** Deshace el archivado de un caso en la bandeja de quien lo pide (opción "Deshacer"). Idempotente. */
+    @Transactional
+    public void desarchivar(Long pqrsId, String correoUsuario) {
+        Usuario usuario = buscarUsuario(correoUsuario);
+        casoArchivadoRepository.desarchivar(usuario.getId(), pqrsId);
+    }
+
+    /** Si el usuario tiene archivado ese caso (para no ofrecer "Archivar" dos veces en la vista del caso). */
+    @Transactional(readOnly = true)
+    public boolean estaArchivadoPor(Long pqrsId, String correoUsuario) {
+        Usuario usuario = buscarUsuario(correoUsuario);
+        return casoArchivadoRepository.existsByUsuarioIdAndPqrsId(usuario.getId(), pqrsId);
+    }
+
+    /**
+     * Borrado definitivo de un caso (solo Admin, con verificación por contraseña). Es irreversible: elimina el
+     * caso con todo lo suyo (adjuntos y sus archivos físicos, mensajes, bitácora, notificaciones, solicitudes y
+     * el archivado de cualquier usuario). Solo se permite sobre casos RESUELTA, para no perder la auditoría de un
+     * caso vivo. Deja un registro {@link TipoAccion#CASO_ELIMINADO} sin caso asociado (pqrs_id null) para que la
+     * constancia del borrado sobreviva a la eliminación de la bitácora del caso.
+     */
+    @Transactional
+    public void eliminarDefinitivamente(Long pqrsId, String correoAdmin, String contrasena) {
+        Usuario admin = buscarUsuario(correoAdmin);
+        exigirAdmin(admin, "Solo un administrador puede borrar casos definitivamente");
+        verificacionAdmin.verificar(correoAdmin, contrasena);
+        Pqrs pqrs = buscarPorId(pqrsId);
+        if (pqrs.getEstado() != EstadoPqrs.RESUELTA) {
+            throw new ReglaNegocioException("Solo se pueden borrar definitivamente casos ya resueltos");
+        }
+        String radicado = pqrs.getRadicado();
+
+        // Archivos físicos de los adjuntos del caso antes de borrar sus filas.
+        List<Adjunto> adjuntos = adjuntoRepository.findByMensajePqrsId(pqrsId);
+        for (Adjunto adjunto : adjuntos) {
+            almacenArchivos.borrar(adjunto.getRuta());
+        }
+        adjuntoRepository.deleteAll(adjuntos);
+
+        // Hijos antes que el padre (no hay ON DELETE CASCADE).
+        mensajeRepository.deleteByPqrsId(pqrsId);
+        notificacionRepository.deleteByPqrsId(pqrsId);
+        solicitudRepository.deleteByPqrsId(pqrsId);
+        casoArchivadoRepository.deleteByPqrsId(pqrsId);
+        bitacoraRepository.deleteByPqrsId(pqrsId);
+        pqrsRepository.delete(pqrs);
+
+        // Constancia del borrado que sobrevive (sin caso asociado, porque el caso ya no existe).
+        RegistroBitacora registro = new RegistroBitacora();
+        registro.setFecha(LocalDateTime.now(reloj));
+        registro.setAccion(TipoAccion.CASO_ELIMINADO);
+        registro.setMotivo("Caso " + radicado + " borrado definitivamente");
+        registro.setPqrs(null);
+        registro.setUsuario(admin);
+        bitacoraRepository.save(registro);
+    }
+
     /** Visibilidad por rol: el ADMIN ve todo; el OPERADOR solo lo suyo más lo sin asignar (CU-03-HU-08). */
     private Specification<Pqrs> visibilidadPorRol(Usuario usuario) {
         if (usuario.getRol() == Rol.ADMIN) {
@@ -137,6 +239,23 @@ public class PqrsService {
         return (raiz, consulta, cb) -> cb.or(
                 cb.isNull(raiz.get("responsable")),
                 cb.equal(raiz.get("responsable").get("id"), usuario.getId()));
+    }
+
+    /**
+     * Oculta de la bandeja los casos que ESTE usuario archivó (archivar es por usuario, no global): un caso
+     * archivado por un operador sigue visible para el Admin y para cualquier otro que lo vea. Se implementa con
+     * un NOT EXISTS sobre {@code caso_archivado} para el usuario actual, de modo que no duplica filas.
+     */
+    private Specification<Pqrs> noArchivadosPor(Usuario usuario) {
+        return (raiz, consulta, cb) -> {
+            var subconsulta = consulta.subquery(Long.class);
+            var archivado = subconsulta.from(CasoArchivado.class);
+            subconsulta.select(archivado.get("pqrsId"))
+                    .where(cb.and(
+                            cb.equal(archivado.get("usuarioId"), usuario.getId()),
+                            cb.equal(archivado.get("pqrsId"), raiz.get("id"))));
+            return cb.not(cb.exists(subconsulta));
+        };
     }
 
     /** Filtro por responsable: mis casos, los sin asignar, o todos los que ya puede ver (sin predicado extra). */
@@ -444,9 +563,27 @@ public class PqrsService {
      */
     @Transactional
     public Pqrs delegarCaso(Long pqrsId, String correoUsuario, Long operadorDestinoId) {
+        return delegarCaso(pqrsId, correoUsuario, operadorDestinoId, null, false);
+    }
+
+    /**
+     * Delegación directa del Admin desde la pantalla del caso con verificación por contraseña (CU-06-HU-04).
+     * Igual que {@link #delegarCaso(Long, String, Long)} pero confirma primero la identidad del Admin con su
+     * contraseña de sesión. La aceptación de una solicitud de delegación usa la versión sin contraseña.
+     */
+    @Transactional
+    public Pqrs delegarCaso(Long pqrsId, String correoUsuario, Long operadorDestinoId, String contrasena) {
+        return delegarCaso(pqrsId, correoUsuario, operadorDestinoId, contrasena, true);
+    }
+
+    private Pqrs delegarCaso(Long pqrsId, String correoUsuario, Long operadorDestinoId, String contrasena,
+                             boolean verificarContrasena) {
         Pqrs pqrs = buscarPorId(pqrsId);
         Usuario usuario = buscarUsuario(correoUsuario);
         exigirAdmin(usuario, "Solo un Admin puede delegar un caso directamente. Solicita la delegación.");
+        if (verificarContrasena) {
+            verificacionAdmin.verificar(correoUsuario, contrasena);
+        }
         motivoRechazoDelegar(pqrs, usuario).ifPresent(motivo -> {
             throw new ReglaNegocioException(motivo);
         });

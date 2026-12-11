@@ -27,13 +27,16 @@ public class OperadorService {
     private final UsuarioRepository usuarioRepository;
     private final BitacoraRepository bitacoraRepository;
     private final PasswordEncoder codificadorDeClaves;
+    private final VerificacionAdminService verificacionAdmin;
     private final Clock reloj;
 
     public OperadorService(UsuarioRepository usuarioRepository, BitacoraRepository bitacoraRepository,
-                           PasswordEncoder codificadorDeClaves, Clock reloj) {
+                           PasswordEncoder codificadorDeClaves, VerificacionAdminService verificacionAdmin,
+                           Clock reloj) {
         this.usuarioRepository = usuarioRepository;
         this.bitacoraRepository = bitacoraRepository;
         this.codificadorDeClaves = codificadorDeClaves;
+        this.verificacionAdmin = verificacionAdmin;
         this.reloj = reloj;
     }
 
@@ -104,7 +107,8 @@ public class OperadorService {
      * el último Admin activo. Deja el registro OPERADOR_BLOQUEADO en la bitácora, nunca la contraseña.
      */
     @Transactional
-    public Usuario bloquear(Long id, String correoEjecutor) {
+    public Usuario bloquear(Long id, String correoEjecutor, String contrasena) {
+        verificacionAdmin.verificar(correoEjecutor, contrasena);
         Usuario objetivo = buscar(id);
         if (objetivo.isBloqueado()) {
             throw new ReglaNegocioException("El usuario ya está bloqueado");

@@ -33,6 +33,15 @@ public interface PqrsRepository extends JpaRepository<Pqrs, Long>, JpaSpecificat
 
     boolean existsByIdExterno(String idExterno);
 
+    /**
+     * El caso abierto más reciente de una identidad de remitente (correo del cliente hoy; mañana el identificador
+     * de WhatsApp o Instagram). Respaldo para emparejar una respuesta con su caso cuando el canal no trae
+     * cabeceras de hilo o el mensaje referido ya no existe. "Abierto" = estado distinto de RESUELTA, para que una
+     * respuesta tras cerrar el caso cree uno nuevo.
+     */
+    Optional<Pqrs> findFirstByIdentidadRemitenteAndEstadoNotOrderByFechaLlegadaDesc(
+            String identidadRemitente, EstadoPqrs estado);
+
     List<Pqrs> findByEstado(EstadoPqrs estado);
 
     List<Pqrs> findByPrioridad(Prioridad prioridad);

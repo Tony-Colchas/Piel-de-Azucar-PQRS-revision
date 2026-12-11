@@ -49,8 +49,9 @@
                         <form th:unless="${p.activa}" th:action="@{/plantillas/{id}/reactivar(id=${p.id})}" method="post">
                             <button class="boton secundario" type="submit">Reactivar</button>
                         </form>
-                        <form th:action="@{/plantillas/{id}/eliminar(id=${p.id})}" method="post"
+                        <form th:action="@{/plantillas/{id}/eliminar(id=${p.id})}" method="post" class="accion-con-clave"
                               onsubmit="return confirm('¿Eliminar esta plantilla? No se puede deshacer.');">
+                            <div th:replace="~{fragmentos :: campoContrasena('Tu contraseña para eliminar')}"></div>
                             <button class="boton peligro" type="submit">Eliminar</button>
                         </form>
                     </div>

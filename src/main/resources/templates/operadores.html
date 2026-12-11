@@ -41,7 +41,10 @@
                 <td>
                     <div class="acciones" th:with="esYo=${u.correo == usuario}">
                         <a class="boton secundario" th:href="@{/operadores/{id}(id=${u.id})}">Editar</a>
-                        <form th:unless="${u.bloqueado}" th:action="@{/operadores/{id}/bloquear(id=${u.id})}" method="post">
+                        <form th:unless="${u.bloqueado}" th:action="@{/operadores/{id}/bloquear(id=${u.id})}" method="post"
+                              class="accion-con-clave">
+                            <div th:unless="${esYo}"
+                                 th:replace="~{fragmentos :: campoContrasena('Tu contraseña para bloquear')}"></div>
                             <button class="boton secundario" type="submit" th:disabled="${esYo}">Bloquear</button>
                         </form>
                         <form th:if="${u.bloqueado}" th:action="@{/operadores/{id}/desbloquear(id=${u.id})}" method="post">

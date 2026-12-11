@@ -683,20 +683,22 @@ class CasoControllerTest {
 
     @Test
     void delegarLlamaAlServicioConElOperadorDestinoYVuelveAlCaso() throws Exception {
-        mockMvc.perform(post("/pqrs/10/delegar").with(csrf()).param("operadorDestinoId", "5"))
+        mockMvc.perform(post("/pqrs/10/delegar").with(csrf()).param("operadorDestinoId", "5")
+                        .param("contrasena", "apolo2026"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/pqrs/10"))
                 .andExpect(flash().attribute("mensajeOk", "Caso delegado."));
 
-        verify(pqrsService).delegarCaso(10L, CORREO, 5L);
+        verify(pqrsService).delegarCaso(10L, CORREO, 5L, "apolo2026");
     }
 
     @Test
     void siElServicioRechazaDelegarMuestraElMotivo() throws Exception {
         doThrow(new ReglaNegocioException("No puedes delegar a un operador bloqueado"))
-                .when(pqrsService).delegarCaso(10L, CORREO, 5L);
+                .when(pqrsService).delegarCaso(eq(10L), eq(CORREO), eq(5L), any());
 
-        mockMvc.perform(post("/pqrs/10/delegar").with(csrf()).param("operadorDestinoId", "5"))
+        mockMvc.perform(post("/pqrs/10/delegar").with(csrf()).param("operadorDestinoId", "5")
+                        .param("contrasena", "x"))
                 .andExpect(redirectedUrl("/pqrs/10"))
                 .andExpect(flash().attribute("mensajeError", "No puedes delegar a un operador bloqueado"));
     }
@@ -706,7 +708,7 @@ class CasoControllerTest {
         mockMvc.perform(post("/pqrs/10/delegar").param("operadorDestinoId", "5"))
                 .andExpect(status().isForbidden());
 
-        verify(pqrsService, never()).delegarCaso(any(), any(), any());
+        verify(pqrsService, never()).delegarCaso(any(), any(), any(), any());
     }
 
     // M22b: con un Operador (esAdmin=false, el valor por defecto del corte de prueba) el caso muestra los
