@@ -155,8 +155,10 @@ class FlujoCompletoE2ETest {
                 .andExpect(flash().attributeExists("mensajeOk"));
         Usuario nuevo = usuarioRepository.findByCorreo("operador.e2e@pieldeazucar.co").orElseThrow();
 
+        // Delegar directo del Admin exige verificación por contraseña (la de su sesión, semilla apolo2026).
         mockMvc.perform(post("/pqrs/" + id + "/delegar").with(admin).with(csrf())
-                        .param("operadorDestinoId", String.valueOf(nuevo.getId())))
+                        .param("operadorDestinoId", String.valueOf(nuevo.getId()))
+                        .param("contrasena", CLAVE))
                 .andExpect(redirectedUrl("/pqrs/" + id))
                 .andExpect(flash().attributeExists("mensajeOk"));
         assertThat(pqrsRepository.findById(id).orElseThrow().getEstado()).isEqualTo(EstadoPqrs.DELEGADA);
@@ -206,11 +208,18 @@ class FlujoCompletoE2ETest {
                 .andExpect(content().string(containsString("No puedes cambiar tu propio rol")));
         assertThat(usuarioRepository.findById(paula.getId()).orElseThrow().getRol()).isEqualTo(Rol.ADMIN);
 
-        // No puede bloquearse a sí mismo.
-        mockMvc.perform(post("/operadores/" + paula.getId() + "/bloquear").with(admin).with(csrf()))
+        // No puede bloquearse a sí mismo (con la contraseña correcta; la verificación de identidad la pasa y
+        // aun así la regla lo impide).
+        mockMvc.perform(post("/operadores/" + paula.getId() + "/bloquear").with(admin).with(csrf())
+                        .param("contrasena", CLAVE))
                 .andExpect(redirectedUrl("/operadores"))
                 .andExpect(flash().attribute("mensajeError", "No puedes bloquear tu propio usuario"));
         assertThat(usuarioRepository.findById(paula.getId()).orElseThrow().isBloqueado()).isFalse();
+
+        // Sin la contraseña, la acción se rechaza por la verificación de identidad.
+        mockMvc.perform(post("/operadores/" + paula.getId() + "/bloquear").with(admin).with(csrf()))
+                .andExpect(redirectedUrl("/operadores"))
+                .andExpect(flash().attribute("mensajeError", "Debes escribir tu contraseña para confirmar la acción"));
 
         // El sistema conserva al menos un Admin activo.
         assertThat(usuarioRepository.countByRolAndBloqueadoFalse(Rol.ADMIN)).isEqualTo(adminsActivosAntes);

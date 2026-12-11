@@ -181,11 +181,14 @@ public class LectorCorreoGmail implements LectorCorreo {
         String cuerpo = sanear(extraerCuerpo(mensaje), CUERPO_VACIO);
         String autoSubmitted = primerValor(mensaje.getHeader("Auto-Submitted"));
         String precedence = primerValor(mensaje.getHeader("Precedence"));
+        String inReplyTo = primerValor(mensaje.getHeader("In-Reply-To"));
+        String references = primerValor(mensaje.getHeader("References"));
         List<AdjuntoEntrante> adjuntos = new ArrayList<>();
         recolectarAdjuntos(mensaje, adjuntos, messageId);
         LOG.info("[IMAP] Correo {} de {} leido (asunto '{}', {} adjunto(s) valido(s))",
                 messageId, correo, asunto, adjuntos.size());
-        return new CorreoEntrante(messageId, nombre, correo, asunto, cuerpo, autoSubmitted, precedence, adjuntos);
+        return new CorreoEntrante(messageId, nombre, correo, asunto, cuerpo, autoSubmitted, precedence,
+                inReplyTo, references, adjuntos);
     }
 
     /**

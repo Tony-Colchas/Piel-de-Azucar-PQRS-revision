@@ -195,6 +195,26 @@ th { font-weight: 600; background: #FAFAFA; color: var(--texto-suave); }
 .mensaje { padding: .7rem 1rem; border-radius: var(--radio-chico); margin: 1rem 0; font-size: .9rem; }
 .mensaje.ok { background: var(--ok-fondo); border: 1px solid var(--ok-borde); }
 .mensaje.error { background: var(--error-fondo); border: 1px solid var(--error-borde); }
+
+/* Aviso "Caso archivado" con deshacer (CU-00). Se oculta a los 3 s con apolo.js. */
+.aviso-deshacer {
+    display: flex; align-items: center; gap: 1rem; justify-content: space-between;
+    padding: .7rem 1rem; margin: 1rem 0; border-radius: var(--radio-chico);
+    background: var(--ok-fondo); border: 1px solid var(--ok-borde); font-size: .9rem;
+    transition: opacity .3s ease;
+}
+.aviso-deshacer.oculto { opacity: 0; display: none; }
+.aviso-deshacer form { margin: 0; }
+
+/* Campo de verificación por contraseña reutilizable para las acciones del Admin. */
+.campo-verificacion { margin: .5rem 0; }
+.campo-verificacion label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
+.campo-verificacion input { padding: .4rem .5rem; }
+/* En las tablas (operadores, plantillas) el campo de clave va compacto encima del botón. */
+.accion-con-clave { display: flex; flex-direction: column; gap: .3rem; }
+.accion-con-clave .campo-verificacion { margin: 0; }
+.celda-acciones { text-align: center; }
+.celda-acciones .enlace-boton { text-decoration: none; }
 .banner-critico {
     padding: .9rem 1rem; border-radius: var(--radio-chico); margin: 1rem 0; background: var(--alta-fondo);
     border: 1px solid #E59A9A; border-left: 6px solid var(--error-texto);

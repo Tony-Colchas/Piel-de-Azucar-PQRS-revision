@@ -139,7 +139,34 @@
         <path d="M18 6L6 18"></path>
         <path d="M6 6l12 12"></path>
     </svg>
+    <svg th:if="${nombre == 'papelera'}" class="icono" width="24" height="24" viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 6h18"></path>
+        <path d="M8 6V4h8v2"></path>
+        <path d="M6 6l1 14h10l1-14"></path>
+    </svg>
+    <svg th:if="${nombre == 'archivar'}" class="icono" width="24" height="24" viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 4h18v4H3z"></path>
+        <path d="M5 8v12h14V8"></path>
+        <path d="M10 12h4"></path>
+    </svg>
 </th:block>
+
+<!--
+  Campo de verificación por contraseña reutilizable para las acciones sensibles del Admin (bloquear operador,
+  delegar, borrar caso o plantilla). Se incluye DENTRO de un formulario POST ya existente, así el token CSRF del
+  dialecto de Spring Security viaja igual. El servidor valida la clave (VerificacionAdminService) y, si no
+  coincide, muestra el aviso por el flash mensajeError. Uso:
+    <div th:replace="~{fragmentos :: campoContrasena('Confirma con tu contraseña para borrar el caso')}"></div>
+  Para una acción nueva basta con incluir este fragmento en su formulario; no hay que repetir nada más.
+-->
+<div th:fragment="campoContrasena(etiqueta)" class="campo-verificacion">
+    <label>
+        <span th:text="${etiqueta} ?: 'Confirma con tu contraseña'">Confirma con tu contraseña</span>
+        <input type="password" name="contrasena" autocomplete="current-password" required>
+    </label>
+</div>
 
 </body>
 </html>

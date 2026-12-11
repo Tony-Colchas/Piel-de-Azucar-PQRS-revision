@@ -16,7 +16,9 @@ public enum TipoAccion {
     AUTOMATIZACION_DESCARTADA("Automatización descartada"),
     SOLICITUD_ESCALAMIENTO("Solicitud de escalamiento"),
     SOLICITUD_DELEGACION("Solicitud de delegación"),
-    SOLICITUD_RESUELTA("Solicitud resuelta");
+    SOLICITUD_RESUELTA("Solicitud resuelta"),
+    MENSAJE_RECIBIDO("Mensaje recibido"),
+    CASO_ELIMINADO("Caso eliminado");
 
     private final String etiqueta;
 

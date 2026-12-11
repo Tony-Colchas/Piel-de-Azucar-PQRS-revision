@@ -127,6 +127,15 @@
         });
     }
 
+    /* ---------- Aviso "Caso archivado" con deshacer de 3 s ---------- */
+    var avisoDeshacer = document.querySelector("[data-deshacer]");
+    if (avisoDeshacer) {
+        var segundos = parseInt(avisoDeshacer.getAttribute("data-segundos"), 10) || 3;
+        window.setTimeout(function () {
+            avisoDeshacer.classList.add("oculto");
+        }, segundos * 1000);
+    }
+
     /* ---------- 3) Plantillas: insertar variables ---------- */
     var variables = document.querySelectorAll("[data-insertar]");
     if (variables.length) {

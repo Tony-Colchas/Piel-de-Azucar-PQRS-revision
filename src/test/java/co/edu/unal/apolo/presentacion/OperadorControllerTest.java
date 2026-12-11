@@ -92,22 +92,22 @@ class OperadorControllerTest {
 
     @Test
     void bloquearUnUsuarioVuelveALaListaConUnMensaje() throws Exception {
-        when(operadorService.bloquear(eq(2L), any())).thenReturn(usuario(2L));
+        when(operadorService.bloquear(eq(2L), any(), any())).thenReturn(usuario(2L));
 
-        mockMvc.perform(post("/operadores/2/bloquear").with(csrf()))
+        mockMvc.perform(post("/operadores/2/bloquear").param("contrasena", "apolo2026").with(csrf()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/operadores"))
                 .andExpect(flash().attributeExists("mensajeOk"));
 
-        verify(operadorService).bloquear(2L, "paula@pieldeazucar.co");
+        verify(operadorService).bloquear(2L, "paula@pieldeazucar.co", "apolo2026");
     }
 
     @Test
     void siNoSePuedeBloquearSeMuestraElError() throws Exception {
-        when(operadorService.bloquear(eq(2L), any()))
+        when(operadorService.bloquear(eq(2L), any(), any()))
                 .thenThrow(new ReglaNegocioException("No puedes bloquear al último Admin activo"));
 
-        mockMvc.perform(post("/operadores/2/bloquear").with(csrf()))
+        mockMvc.perform(post("/operadores/2/bloquear").param("contrasena", "x").with(csrf()))
                 .andExpect(redirectedUrl("/operadores"))
                 .andExpect(flash().attribute("mensajeError", "No puedes bloquear al último Admin activo"));
     }

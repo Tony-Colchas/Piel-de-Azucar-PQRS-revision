@@ -40,6 +40,14 @@
                         <button type="button" data-abrir="dlg-escalar" th:if="${esAdmin and solicitudEscalarPendiente != null}">Decidir solicitud de escalamiento</button>
                         <button type="button" data-abrir="dlg-delegar" th:text="${esAdmin} ? 'Delegar caso' : 'Solicitar delegación'">Delegar caso</button>
                         <button type="button" data-tab-ir="notas">Agregar nota interna</button>
+                        <!-- Archivar: solo casos resueltos; oculta el caso de MI bandeja (no pide contraseña). -->
+                        <form th:if="${caso.pqrs().estado.name() == 'RESUELTA' and !casoArchivado}"
+                              th:action="@{/pqrs/{id}/archivar(id=${caso.pqrs().id})}" method="post">
+                            <button type="submit">Archivar en mi bandeja</button>
+                        </form>
+                        <!-- Borrado definitivo: solo Admin, solo casos resueltos; pide contraseña (irreversible). -->
+                        <button type="button" class="peligro" data-abrir="dlg-eliminar"
+                                th:if="${esAdmin and caso.pqrs().estado.name() == 'RESUELTA'}">Borrar definitivamente</button>
                     </div>
                 </details>
             </div>
@@ -381,6 +389,7 @@
             <select id="operadorDestinoId" name="operadorDestinoId">
                 <option th:each="o : ${caso.operadoresDestino()}" th:value="${o.id()}" th:text="${o.nombre()}">Operador</option>
             </select>
+            <div th:replace="~{fragmentos :: campoContrasena('Confirma con tu contraseña para delegar')}"></div>
             <button class="boton" type="submit">Delegar caso</button>
         </form>
         <!-- Tarjeta para decidir la solicitud de delegación: el Admin elige el destino (por defecto, el sugerido). -->
@@ -425,6 +434,24 @@
             <button class="boton" type="submit" th:disabled="${!caso.puedeResolver()}">Resolver caso</button>
         </form>
             </th:block>
+        </div>
+    </dialog>
+
+    <!-- Borrado definitivo (solo Admin, caso resuelto): pide contraseña. Irreversible. -->
+    <dialog class="modal" id="dlg-eliminar" aria-labelledby="dlg-eliminar-titulo"
+            th:if="${esAdmin and caso.pqrs().estado.name() == 'RESUELTA'}">
+        <div class="modal-cabecera">
+            <h3 id="dlg-eliminar-titulo">Borrar el caso definitivamente</h3>
+            <button type="button" class="enlace-boton" data-cerrar aria-label="Cerrar"><svg th:replace="~{fragmentos :: icono('cerrar')}"></svg></button>
+        </div>
+        <div class="modal-cuerpo">
+            <p class="nota">Esta acción es <strong>irreversible</strong>: borra el caso con su conversación,
+                adjuntos, notificaciones, solicitudes y toda su auditoría. No se puede deshacer.</p>
+            <form th:action="@{/pqrs/{id}/eliminar(id=${caso.pqrs().id})}" method="post" class="formulario"
+                  onsubmit="return confirm('¿Borrar este caso definitivamente? No se puede deshacer.');">
+                <div th:replace="~{fragmentos :: campoContrasena('Confirma con tu contraseña para borrar el caso')}"></div>
+                <button class="boton peligro" type="submit">Borrar definitivamente</button>
+            </form>
         </div>
     </dialog>
 </main>

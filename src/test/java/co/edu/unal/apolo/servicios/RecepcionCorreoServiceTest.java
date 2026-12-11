@@ -58,6 +58,7 @@ class RecepcionCorreoServiceTest {
     @Mock private AdjuntoService adjuntoService;
     @Mock private co.edu.unal.apolo.persistencia.PlantillaRespuestaRepository plantillaRepository;
     @Mock private NotificacionService notificacionService;
+    @Mock private co.edu.unal.apolo.persistencia.BitacoraRepository bitacoraRepository;
     @Mock private CanalMensajeria canal;
 
     private RecepcionCorreoService servicio;
@@ -67,7 +68,7 @@ class RecepcionCorreoServiceTest {
         Clock reloj = Clock.fixed(Instant.parse("2026-11-04T15:00:00Z"), ZoneId.of("UTC"));
         servicio = new RecepcionCorreoService(clienteRepository, tipoConsultaRepository, pqrsRepository,
                 mensajeRepository, diasHabiles, clasificacionService, adjuntoService, plantillaRepository,
-                notificacionService, reloj, canal);
+                notificacionService, bitacoraRepository, reloj, canal);
     }
 
     @Test

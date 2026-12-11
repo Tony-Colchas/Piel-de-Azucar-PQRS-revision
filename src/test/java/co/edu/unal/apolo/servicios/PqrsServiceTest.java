@@ -41,10 +41,15 @@ import co.edu.unal.apolo.dominio.RegistroBitacora;
 import co.edu.unal.apolo.dominio.Rol;
 import co.edu.unal.apolo.dominio.TipoAccion;
 import co.edu.unal.apolo.dominio.Usuario;
+import co.edu.unal.apolo.integracion.AlmacenArchivos;
 import co.edu.unal.apolo.integracion.CanalMensajeria;
+import co.edu.unal.apolo.persistencia.AdjuntoRepository;
 import co.edu.unal.apolo.persistencia.BitacoraRepository;
+import co.edu.unal.apolo.persistencia.CasoArchivadoRepository;
 import co.edu.unal.apolo.persistencia.MensajeRepository;
+import co.edu.unal.apolo.persistencia.NotificacionRepository;
 import co.edu.unal.apolo.persistencia.PqrsRepository;
+import co.edu.unal.apolo.persistencia.SolicitudRepository;
 import co.edu.unal.apolo.persistencia.UsuarioRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -57,10 +62,16 @@ class PqrsServiceTest {
     @Mock private UsuarioRepository usuarioRepository;
     @Mock private MensajeRepository mensajeRepository;
     @Mock private BitacoraRepository bitacoraRepository;
+    @Mock private AdjuntoRepository adjuntoRepository;
+    @Mock private NotificacionRepository notificacionRepository;
+    @Mock private SolicitudRepository solicitudRepository;
+    @Mock private CasoArchivadoRepository casoArchivadoRepository;
+    @Mock private AlmacenArchivos almacenArchivos;
     @Mock private CanalMensajeria canal;
     @Mock private DiasHabilesService diasHabiles;
     @Mock private AdjuntoService adjuntoService;
     @Mock private NotificacionService notificacionService;
+    @Mock private VerificacionAdminService verificacionAdmin;
 
     private PqrsService servicio;
 
@@ -68,7 +79,8 @@ class PqrsServiceTest {
     void preparar() {
         Clock reloj = Clock.fixed(Instant.parse("2026-11-04T15:00:00Z"), ZoneId.of("UTC"));
         servicio = new PqrsService(pqrsRepository, usuarioRepository, mensajeRepository, bitacoraRepository,
-                canal, diasHabiles, adjuntoService, notificacionService, reloj);
+                adjuntoRepository, notificacionRepository, solicitudRepository, casoArchivadoRepository,
+                almacenArchivos, canal, diasHabiles, adjuntoService, notificacionService, verificacionAdmin, reloj);
     }
 
     // ---------- consultas
@@ -1631,6 +1643,115 @@ void tomarCasoNoCriticoLoPasaAEnAtencion() {
     }
 
     // ---------- ayudas
+
+    // ---------- archivar por usuario y borrado definitivo
+
+    @Test
+    void archivarUnCasoResueltoLoGuardaParaEseUsuario() {
+        Usuario operador = usuario(2L, Rol.OPERADOR, false);
+        Pqrs caso = pqrs(4L, Prioridad.MEDIA, EstadoPqrs.RESUELTA, operador);
+        when(usuarioRepository.findByCorreo(CORREO_OPERADOR)).thenReturn(Optional.of(operador));
+        when(pqrsRepository.findByIdConDetalle(4L)).thenReturn(Optional.of(caso));
+        when(casoArchivadoRepository.existsByUsuarioIdAndPqrsId(2L, 4L)).thenReturn(false);
+
+        servicio.archivar(4L, CORREO_OPERADOR);
+
+        ArgumentCaptor<co.edu.unal.apolo.dominio.CasoArchivado> captor =
+                ArgumentCaptor.forClass(co.edu.unal.apolo.dominio.CasoArchivado.class);
+        verify(casoArchivadoRepository).save(captor.capture());
+        assertThat(captor.getValue().getUsuarioId()).isEqualTo(2L);
+        assertThat(captor.getValue().getPqrsId()).isEqualTo(4L);
+    }
+
+    @Test
+    void noSePuedeArchivarUnCasoNoResuelto() {
+        Usuario operador = usuario(2L, Rol.OPERADOR, false);
+        Pqrs caso = pqrs(4L, Prioridad.MEDIA, EstadoPqrs.EN_ATENCION, operador);
+        when(usuarioRepository.findByCorreo(CORREO_OPERADOR)).thenReturn(Optional.of(operador));
+        when(pqrsRepository.findByIdConDetalle(4L)).thenReturn(Optional.of(caso));
+
+        assertThatThrownBy(() -> servicio.archivar(4L, CORREO_OPERADOR))
+                .isInstanceOf(ReglaNegocioException.class)
+                .hasMessageContaining("casos ya resueltos");
+        verify(casoArchivadoRepository, never()).save(any());
+    }
+
+    @Test
+    void archivarEsIdempotenteSiYaEstabaArchivado() {
+        Usuario operador = usuario(2L, Rol.OPERADOR, false);
+        Pqrs caso = pqrs(4L, Prioridad.MEDIA, EstadoPqrs.RESUELTA, operador);
+        when(usuarioRepository.findByCorreo(CORREO_OPERADOR)).thenReturn(Optional.of(operador));
+        when(pqrsRepository.findByIdConDetalle(4L)).thenReturn(Optional.of(caso));
+        when(casoArchivadoRepository.existsByUsuarioIdAndPqrsId(2L, 4L)).thenReturn(true);
+
+        servicio.archivar(4L, CORREO_OPERADOR);
+
+        verify(casoArchivadoRepository, never()).save(any());
+    }
+
+    @Test
+    void unOperadorNoPuedeArchivarUnCasoAjeno() {
+        Usuario operador = usuario(2L, Rol.OPERADOR, false);
+        Usuario otro = usuario(9L, Rol.OPERADOR, false);
+        otro.setId(9L);
+        Pqrs caso = pqrs(4L, Prioridad.MEDIA, EstadoPqrs.RESUELTA, otro);
+        when(usuarioRepository.findByCorreo(CORREO_OPERADOR)).thenReturn(Optional.of(operador));
+        when(pqrsRepository.findByIdConDetalle(4L)).thenReturn(Optional.of(caso));
+
+        assertThatThrownBy(() -> servicio.archivar(4L, CORREO_OPERADOR))
+                .isInstanceOf(RecursoNoEncontradoException.class);
+        verify(casoArchivadoRepository, never()).save(any());
+    }
+
+    @Test
+    void soloUnAdminBorraDefinitivamente() {
+        Usuario operador = usuario(2L, Rol.OPERADOR, false);
+        when(usuarioRepository.findByCorreo(CORREO_OPERADOR)).thenReturn(Optional.of(operador));
+
+        assertThatThrownBy(() -> servicio.eliminarDefinitivamente(4L, CORREO_OPERADOR, "apolo2026"))
+                .isInstanceOf(ReglaNegocioException.class)
+                .hasMessageContaining("administrador");
+        verify(pqrsRepository, never()).delete(any(Pqrs.class));
+    }
+
+    @Test
+    void elBorradoDefinitivoVerificaLaContrasenaYSoloBorraCasosResueltos() {
+        Usuario admin = usuario(1L, Rol.ADMIN, false);
+        when(usuarioRepository.findByCorreo(CORREO_OPERADOR)).thenReturn(Optional.of(admin));
+        Pqrs caso = pqrs(4L, Prioridad.MEDIA, EstadoPqrs.EN_ATENCION, admin);
+        when(pqrsRepository.findByIdConDetalle(4L)).thenReturn(Optional.of(caso));
+
+        assertThatThrownBy(() -> servicio.eliminarDefinitivamente(4L, CORREO_OPERADOR, "clave"))
+                .isInstanceOf(ReglaNegocioException.class)
+                .hasMessageContaining("casos ya resueltos");
+        verify(verificacionAdmin).verificar(CORREO_OPERADOR, "clave");
+        verify(pqrsRepository, never()).delete(any(Pqrs.class));
+    }
+
+    @Test
+    void elBorradoDefinitivoDeUnCasoResueltoEliminaHijosYDejaConstancia() {
+        Usuario admin = usuario(1L, Rol.ADMIN, false);
+        when(usuarioRepository.findByCorreo(CORREO_OPERADOR)).thenReturn(Optional.of(admin));
+        Pqrs caso = pqrs(4L, Prioridad.MEDIA, EstadoPqrs.RESUELTA, admin);
+        caso.setRadicado("PQRS-2026-000004");
+        when(pqrsRepository.findByIdConDetalle(4L)).thenReturn(Optional.of(caso));
+        when(adjuntoRepository.findByMensajePqrsId(4L)).thenReturn(List.of());
+
+        servicio.eliminarDefinitivamente(4L, CORREO_OPERADOR, "apolo2026");
+
+        verify(verificacionAdmin).verificar(CORREO_OPERADOR, "apolo2026");
+        verify(mensajeRepository).deleteByPqrsId(4L);
+        verify(notificacionRepository).deleteByPqrsId(4L);
+        verify(solicitudRepository).deleteByPqrsId(4L);
+        verify(casoArchivadoRepository).deleteByPqrsId(4L);
+        verify(bitacoraRepository).deleteByPqrsId(4L);
+        verify(pqrsRepository).delete(caso);
+        ArgumentCaptor<RegistroBitacora> captor = ArgumentCaptor.forClass(RegistroBitacora.class);
+        verify(bitacoraRepository).save(captor.capture());
+        assertThat(captor.getValue().getAccion()).isEqualTo(TipoAccion.CASO_ELIMINADO);
+        assertThat(captor.getValue().getPqrs()).isNull();
+        assertThat(captor.getValue().getMotivo()).contains("PQRS-2026-000004");
+    }
 
     private void prepararNota(Pqrs pqrs, Usuario usuario) {
         when(pqrsRepository.findByIdConDetalle(pqrs.getId())).thenReturn(Optional.of(pqrs));

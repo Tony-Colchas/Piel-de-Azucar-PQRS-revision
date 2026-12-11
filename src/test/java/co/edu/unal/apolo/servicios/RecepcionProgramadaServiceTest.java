@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -18,6 +19,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Optional;
+
+import co.edu.unal.apolo.dominio.EstadoPqrs;
+import co.edu.unal.apolo.dominio.Mensaje;
 import co.edu.unal.apolo.dominio.Pqrs;
 import co.edu.unal.apolo.integracion.CorreoEntrante;
 import co.edu.unal.apolo.integracion.LectorCorreo;
@@ -43,6 +48,9 @@ class RecepcionProgramadaServiceTest {
     @Mock
     private PqrsRepository pqrsRepository;
 
+    @Mock
+    private co.edu.unal.apolo.persistencia.MensajeRepository mensajeRepository;
+
     private RecepcionProgramadaService recepcionProgramadaService;
 
     private Pqrs pqrs;
@@ -50,7 +58,7 @@ class RecepcionProgramadaServiceTest {
     @BeforeEach
     void preparar() {
         recepcionProgramadaService = new RecepcionProgramadaService(lectorCorreo, recepcionCorreoService,
-                pqrsRepository, CUENTA_GMAIL);
+                pqrsRepository, mensajeRepository, CUENTA_GMAIL);
         pqrs = new Pqrs();
         pqrs.setId(1000L);
         pqrs.setIdExterno("<msg-1@gmail.com>");
@@ -67,14 +75,88 @@ class RecepcionProgramadaServiceTest {
                 "Mi pedido no llego", "Hola, mi pedido no ha llegado.");
         when(lectorCorreo.leerNoVistos()).thenReturn(List.of(correo));
         when(pqrsRepository.existsByIdExterno("<msg-1@gmail.com>")).thenReturn(false);
-        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(),
-                anyString())).thenReturn(pqrs);
+        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(), anyString(), anyList())).thenReturn(pqrs);
 
         recepcionProgramadaService.procesarCorreosNuevos();
 
-        verify(recepcionCorreoService).recibir("Ana", "ana@correo.com", "Mi pedido no llego",
-                "Hola, mi pedido no ha llegado.", null, "<msg-1@gmail.com>");
+        verify(recepcionCorreoService).recibir("Ana", "ana@correo.com", "Mi pedido no llego", "Hola, mi pedido no ha llegado.", null, "<msg-1@gmail.com>", java.util.List.of());
         verify(pqrsRepository, never()).save(any(Pqrs.class));
+    }
+
+    @Test
+    void unaRespuestaConInReplyToSeAgregaAlCasoAbiertoEnVezDeCrearUnoNuevo() {
+        Pqrs abierto = new Pqrs();
+        abierto.setId(500L);
+        abierto.setRadicado("PQRS-2026-000500");
+        abierto.setEstado(EstadoPqrs.EN_ATENCION);
+        Mensaje saliente = new Mensaje();
+        saliente.setPqrs(abierto);
+        saliente.setIdMensajeExterno("<saliente-apolo@gmail.com>");
+
+        CorreoEntrante respuesta = new CorreoEntrante("<resp-1@gmail.com>", "Ana", "ana@correo.com",
+                "Re: Mi caso", "Gracias, sigo con la duda.", null, null,
+                "<saliente-apolo@gmail.com>", null, List.of());
+        when(lectorCorreo.leerNoVistos()).thenReturn(List.of(respuesta));
+        when(pqrsRepository.existsByIdExterno("<resp-1@gmail.com>")).thenReturn(false);
+        when(mensajeRepository.findFirstByIdMensajeExterno("<saliente-apolo@gmail.com>"))
+                .thenReturn(Optional.of(saliente));
+
+        recepcionProgramadaService.procesarCorreosNuevos();
+
+        verify(recepcionCorreoService).agregarRespuestaCliente(eq(abierto), eq("Re: Mi caso"),
+                eq("Gracias, sigo con la duda."), eq("<resp-1@gmail.com>"), anyList());
+        verify(recepcionCorreoService, never()).recibir(anyString(), anyString(), anyString(), anyString(),
+                any(), anyString(), anyList());
+        verify(lectorCorreo).confirmarProcesado(respuesta);
+    }
+
+    @Test
+    void unaRespuestaTrasUnCasoResueltoCreaUnCasoNuevo() {
+        Pqrs resuelto = new Pqrs();
+        resuelto.setId(501L);
+        resuelto.setEstado(EstadoPqrs.RESUELTA);
+        Mensaje saliente = new Mensaje();
+        saliente.setPqrs(resuelto);
+        saliente.setIdMensajeExterno("<saliente-cerrado@gmail.com>");
+
+        CorreoEntrante respuesta = new CorreoEntrante("<resp-2@gmail.com>", "Ana", "ana@correo.com",
+                "Re: Mi caso", "Volvi a escribir.", null, null,
+                "<saliente-cerrado@gmail.com>", null, List.of());
+        when(lectorCorreo.leerNoVistos()).thenReturn(List.of(respuesta));
+        when(pqrsRepository.existsByIdExterno("<resp-2@gmail.com>")).thenReturn(false);
+        when(mensajeRepository.findFirstByIdMensajeExterno("<saliente-cerrado@gmail.com>"))
+                .thenReturn(Optional.of(saliente));
+        when(pqrsRepository.findFirstByIdentidadRemitenteAndEstadoNotOrderByFechaLlegadaDesc(
+                "ana@correo.com", EstadoPqrs.RESUELTA)).thenReturn(Optional.empty());
+        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(),
+                anyString(), anyList())).thenReturn(resuelto);
+
+        recepcionProgramadaService.procesarCorreosNuevos();
+
+        verify(recepcionCorreoService).recibir(eq("Ana"), eq("ana@correo.com"), eq("Re: Mi caso"),
+                eq("Volvi a escribir."), isNull(), eq("<resp-2@gmail.com>"), anyList());
+        verify(recepcionCorreoService, never()).agregarRespuestaCliente(any(), any(), any(), any(), anyList());
+        verify(lectorCorreo).confirmarProcesado(respuesta);
+    }
+
+    @Test
+    void sinCabecerasDeHiloUnaRespuestaSeUneAlCasoAbiertoDelMismoRemitente() {
+        Pqrs abierto = new Pqrs();
+        abierto.setId(502L);
+        abierto.setEstado(EstadoPqrs.PENDIENTE);
+
+        CorreoEntrante correo = correoNormal("<resp-3@gmail.com>", "Ana", "ana@correo.com",
+                "Otra cosa", "Una duda mas.");
+        when(lectorCorreo.leerNoVistos()).thenReturn(List.of(correo));
+        when(pqrsRepository.existsByIdExterno("<resp-3@gmail.com>")).thenReturn(false);
+        when(pqrsRepository.findFirstByIdentidadRemitenteAndEstadoNotOrderByFechaLlegadaDesc(
+                "ana@correo.com", EstadoPqrs.RESUELTA)).thenReturn(Optional.of(abierto));
+
+        recepcionProgramadaService.procesarCorreosNuevos();
+
+        verify(recepcionCorreoService).agregarRespuestaCliente(eq(abierto), anyString(), anyString(),
+                eq("<resp-3@gmail.com>"), anyList());
+        verify(lectorCorreo).confirmarProcesado(correo);
     }
 
     @Test
@@ -83,8 +165,7 @@ class RecepcionProgramadaServiceTest {
                 "Asunto", "Cuerpo");
         when(lectorCorreo.leerNoVistos()).thenReturn(List.of(correo));
         when(pqrsRepository.existsByIdExterno("<msg-ok@gmail.com>")).thenReturn(false);
-        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(),
-                anyString())).thenReturn(pqrs);
+        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(), anyString(), anyList())).thenReturn(pqrs);
 
         recepcionProgramadaService.procesarCorreosNuevos();
 
@@ -97,8 +178,7 @@ class RecepcionProgramadaServiceTest {
                 "Asunto", "Cuerpo");
         when(lectorCorreo.leerNoVistos()).thenReturn(List.of(correo));
         when(pqrsRepository.existsByIdExterno("<msg-falla@gmail.com>")).thenReturn(false);
-        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(),
-                anyString())).thenThrow(new RuntimeException("fallo al crear la PQRS"));
+        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(), anyString(), anyList())).thenThrow(new RuntimeException("fallo al crear la PQRS"));
 
         recepcionProgramadaService.procesarCorreosNuevos();
 
@@ -114,8 +194,7 @@ class RecepcionProgramadaServiceTest {
 
         recepcionProgramadaService.procesarCorreosNuevos();
 
-        verify(recepcionCorreoService, never()).recibir(anyString(), anyString(), anyString(), anyString(),
-                any(), anyString());
+        verify(recepcionCorreoService, never()).recibir(anyString(), anyString(), anyString(), anyString(), any(), anyString(), anyList());
         verify(pqrsRepository, never()).save(any(Pqrs.class));
         verify(lectorCorreo).confirmarProcesado(correo);
     }
@@ -127,14 +206,12 @@ class RecepcionProgramadaServiceTest {
                 "Asunto", cuerpoLargo);
         when(lectorCorreo.leerNoVistos()).thenReturn(List.of(correo));
         when(pqrsRepository.existsByIdExterno(anyString())).thenReturn(false);
-        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(),
-                anyString())).thenReturn(pqrs);
+        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(), anyString(), anyList())).thenReturn(pqrs);
 
         recepcionProgramadaService.procesarCorreosNuevos();
 
         ArgumentCaptor<String> cuerpoCaptor = ArgumentCaptor.forClass(String.class);
-        verify(recepcionCorreoService).recibir(anyString(), anyString(), anyString(), cuerpoCaptor.capture(),
-                isNull(), anyString());
+        verify(recepcionCorreoService).recibir(anyString(), anyString(), anyString(), cuerpoCaptor.capture(), isNull(), anyString(), anyList());
         assertThat(cuerpoCaptor.getValue()).hasSize(4000);
     }
 
@@ -145,13 +222,11 @@ class RecepcionProgramadaServiceTest {
                 "Asunto", cuerpoCorto);
         when(lectorCorreo.leerNoVistos()).thenReturn(List.of(correo));
         when(pqrsRepository.existsByIdExterno(anyString())).thenReturn(false);
-        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(),
-                anyString())).thenReturn(pqrs);
+        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(), anyString(), anyList())).thenReturn(pqrs);
 
         recepcionProgramadaService.procesarCorreosNuevos();
 
-        verify(recepcionCorreoService).recibir(anyString(), anyString(), anyString(), eq(cuerpoCorto), isNull(),
-                anyString());
+        verify(recepcionCorreoService).recibir(anyString(), anyString(), anyString(), eq(cuerpoCorto), isNull(), anyString(), anyList());
     }
 
     @Test
@@ -160,8 +235,7 @@ class RecepcionProgramadaServiceTest {
                 "Asunto", "Cuerpo");
         when(lectorCorreo.leerNoVistos()).thenReturn(List.of(correo));
         when(pqrsRepository.existsByIdExterno(anyString())).thenReturn(false);
-        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(),
-                anyString()))
+        when(recepcionCorreoService.recibir(anyString(), anyString(), anyString(), anyString(), isNull(), anyString(), anyList()))
                 .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uq_pqrs_id_externo"));
 
         recepcionProgramadaService.procesarCorreosNuevos();
@@ -261,8 +335,7 @@ class RecepcionProgramadaServiceTest {
     }
 
     private void verificarOmitidoComoAutomatico(CorreoEntrante correo) {
-        verify(recepcionCorreoService, never()).recibir(anyString(), anyString(), anyString(), anyString(),
-                any(), anyString());
+        verify(recepcionCorreoService, never()).recibir(anyString(), anyString(), anyString(), anyString(), any(), anyString(), anyList());
         verify(pqrsRepository, never()).existsByIdExterno(anyString());
         verify(pqrsRepository, never()).save(any(Pqrs.class));
         verify(lectorCorreo).confirmarProcesado(correo);

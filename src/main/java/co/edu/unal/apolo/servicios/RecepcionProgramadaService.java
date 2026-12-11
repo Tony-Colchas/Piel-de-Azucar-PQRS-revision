@@ -10,8 +10,14 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.Optional;
+
+import co.edu.unal.apolo.dominio.EstadoPqrs;
+import co.edu.unal.apolo.dominio.Mensaje;
+import co.edu.unal.apolo.dominio.Pqrs;
 import co.edu.unal.apolo.integracion.CorreoEntrante;
 import co.edu.unal.apolo.integracion.LectorCorreo;
+import co.edu.unal.apolo.persistencia.MensajeRepository;
 import co.edu.unal.apolo.persistencia.PqrsRepository;
 
 /**
@@ -41,15 +47,18 @@ public class RecepcionProgramadaService {
     private final LectorCorreo lectorCorreo;
     private final RecepcionCorreoService recepcionCorreoService;
     private final PqrsRepository pqrsRepository;
+    private final MensajeRepository mensajeRepository;
     private final String cuentaGmail;
 
     public RecepcionProgramadaService(LectorCorreo lectorCorreo,
             RecepcionCorreoService recepcionCorreoService,
             PqrsRepository pqrsRepository,
+            MensajeRepository mensajeRepository,
             @Value("${apolo.gmail.usuario:}") String cuentaGmail) {
         this.lectorCorreo = lectorCorreo;
         this.recepcionCorreoService = recepcionCorreoService;
         this.pqrsRepository = pqrsRepository;
+        this.mensajeRepository = mensajeRepository;
         this.cuentaGmail = cuentaGmail;
     }
 
@@ -93,9 +102,31 @@ public class RecepcionProgramadaService {
             return;
         }
         String cuerpo = recortar(correo.cuerpo(), messageId);
+
+        // Hilo de conversación: si el correo es respuesta a un caso que sigue abierto, se agrega ahí en vez de
+        // crear uno nuevo. Si el caso emparejado ya está resuelto (o no hay), se crea un caso nuevo (el canal
+        // queda abierto: una respuesta tras cerrar el caso abre uno nuevo).
+        Optional<Pqrs> casoAbierto = emparejarCasoAbierto(correo);
+        if (casoAbierto.isPresent()) {
+            Pqrs pqrs = casoAbierto.get();
+            try {
+                recepcionCorreoService.agregarRespuestaCliente(pqrs, correo.asunto(), cuerpo, messageId,
+                        correo.adjuntos());
+            } catch (DataIntegrityViolationException e) {
+                LOG.info("[RECEPCION] Correo {} quedo duplicado por una carrera; se confirma y se omite", messageId);
+                lectorCorreo.confirmarProcesado(correo);
+                return;
+            }
+            LOG.info("[RECEPCION] Correo {} agregado como respuesta al caso {}", messageId, pqrs.getRadicado());
+            lectorCorreo.confirmarProcesado(correo);
+            return;
+        }
+
         try {
+            // Pasa los adjuntos del correo (JPG/PNG/PDF ya filtrados por el lector): así un correo de Gmail con
+            // adjuntos crea la PQRS con ellos, igual que ya hacía el simulador.
             recepcionCorreoService.recibir(correo.nombre(), correo.correo(), correo.asunto(), cuerpo, null,
-                    messageId);
+                    messageId, correo.adjuntos());
         } catch (DataIntegrityViolationException e) {
             LOG.info("[RECEPCION] Correo {} quedo duplicado por una carrera del UNIQUE; se confirma y se omite",
                     messageId);
@@ -104,6 +135,51 @@ public class RecepcionProgramadaService {
         }
         LOG.info("[RECEPCION] PQRS creada a partir del correo {}", messageId);
         lectorCorreo.confirmarProcesado(correo);
+    }
+
+    /**
+     * Busca el caso abierto al que pertenece una respuesta del cliente. Primero por las cabeceras de hilo
+     * (In-Reply-To y References apuntan al Message-ID de un correo que APOLO envió y guardó); si no se encuentra,
+     * por la identidad del remitente (su correo) con el caso abierto más reciente. Devuelve vacío si no hay ningún
+     * caso abierto que corresponda, en cuyo caso el correo creará una PQRS nueva. La búsqueda por cabeceras se
+     * limita a mensajes cuyo caso siga abierto, para no revivir casos resueltos.
+     */
+    private Optional<Pqrs> emparejarCasoAbierto(CorreoEntrante correo) {
+        for (String id : referenciasDeHilo(correo)) {
+            Optional<Pqrs> porHilo = mensajeRepository.findFirstByIdMensajeExterno(id)
+                    .map(Mensaje::getPqrs)
+                    .filter(Pqrs::estaAbierta);
+            if (porHilo.isPresent()) {
+                return porHilo;
+            }
+        }
+        String identidad = correo.correo() == null ? null : correo.correo().strip().toLowerCase();
+        if (!StringUtils.hasText(identidad)) {
+            return Optional.empty();
+        }
+        return pqrsRepository.findFirstByIdentidadRemitenteAndEstadoNotOrderByFechaLlegadaDesc(
+                identidad, EstadoPqrs.RESUELTA);
+    }
+
+    /**
+     * Message-ID candidatos del hilo tomados de In-Reply-To (el correo al que responde) y de References (toda la
+     * cadena del hilo, el más reciente al final). Se recorren del más reciente al más antiguo para preferir el
+     * último mensaje del hilo.
+     */
+    private java.util.List<String> referenciasDeHilo(CorreoEntrante correo) {
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        if (StringUtils.hasText(correo.inReplyTo())) {
+            ids.add(correo.inReplyTo().strip());
+        }
+        if (StringUtils.hasText(correo.references())) {
+            String[] partes = correo.references().strip().split("\\s+");
+            for (int i = partes.length - 1; i >= 0; i--) {
+                if (StringUtils.hasText(partes[i]) && !ids.contains(partes[i])) {
+                    ids.add(partes[i]);
+                }
+            }
+        }
+        return ids;
     }
 
     /**

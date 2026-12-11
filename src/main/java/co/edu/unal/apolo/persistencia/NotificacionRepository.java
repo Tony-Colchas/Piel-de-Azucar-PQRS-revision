@@ -3,11 +3,18 @@ package co.edu.unal.apolo.persistencia;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 
 import co.edu.unal.apolo.dominio.Notificacion;
 
 /** Acceso a datos de Notificacion (CU-00-HU-04). Spring Data genera la implementación. */
 public interface NotificacionRepository extends JpaRepository<Notificacion, Long> {
+
+    /** Borra todas las notificaciones de un caso (borrado definitivo del caso). */
+    @Modifying
+    @Query("delete from Notificacion n where n.pqrs.id = :pqrsId")
+    void deleteByPqrsId(Long pqrsId);
 
     /** Notificaciones de un usuario, de la más reciente a la más antigua (para el panel y el historial). */
     List<Notificacion> findByUsuarioIdOrderByCreadaEnDesc(Long usuarioId);

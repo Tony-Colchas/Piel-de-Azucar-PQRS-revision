@@ -31,12 +31,14 @@ class PlantillaServiceTest {
     @Mock private PlantillaRespuestaRepository plantillaRepository;
     @Mock private AdjuntoRepository adjuntoRepository;
     @Mock private TipoConsultaRepository tipoConsultaRepository;
+    @Mock private VerificacionAdminService verificacionAdmin;
 
     private PlantillaService servicio;
 
     @BeforeEach
     void preparar() {
-        servicio = new PlantillaService(plantillaRepository, adjuntoRepository, tipoConsultaRepository);
+        servicio = new PlantillaService(plantillaRepository, adjuntoRepository, tipoConsultaRepository,
+                verificacionAdmin);
     }
 
     @Test

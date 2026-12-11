@@ -218,15 +218,53 @@ public class CasoController {
     @PostMapping("/{id}/delegar")
     public String delegar(@PathVariable Long id,
                           @RequestParam("operadorDestinoId") Long operadorDestinoId,
+                          @RequestParam(name = "contrasena", required = false) String contrasena,
                           Principal principal,
                           RedirectAttributes redireccion) {
         try {
-            pqrsService.delegarCaso(id, principal.getName(), operadorDestinoId);
+            pqrsService.delegarCaso(id, principal.getName(), operadorDestinoId, contrasena);
             redireccion.addFlashAttribute("mensajeOk", "Caso delegado.");
         } catch (ReglaNegocioException e) {
             redireccion.addFlashAttribute("mensajeError", e.getMessage());
         }
         return "redirect:/pqrs/" + id;
+    }
+
+    /** Archiva el caso en la bandeja de quien lo pide (solo casos resueltos; sin contraseña). */
+    @PostMapping("/{id}/archivar")
+    public String archivar(@PathVariable Long id, Principal principal, RedirectAttributes redireccion) {
+        try {
+            pqrsService.archivar(id, principal.getName());
+            redireccion.addFlashAttribute("mensajeOk", "Caso archivado.");
+            redireccion.addFlashAttribute("archivadoId", id);
+        } catch (ReglaNegocioException e) {
+            redireccion.addFlashAttribute("mensajeError", e.getMessage());
+        }
+        return "redirect:/";
+    }
+
+    /** Deshace el archivado del caso en la bandeja de quien lo pide (opción "Deshacer"). */
+    @PostMapping("/{id}/desarchivar")
+    public String desarchivar(@PathVariable Long id, Principal principal, RedirectAttributes redireccion) {
+        pqrsService.desarchivar(id, principal.getName());
+        redireccion.addFlashAttribute("mensajeOk", "Se deshizo el archivado del caso.");
+        return "redirect:/";
+    }
+
+    /** Borrado definitivo del caso (solo Admin, con contraseña; irreversible). */
+    @PostMapping("/{id}/eliminar")
+    public String eliminar(@PathVariable Long id,
+                           @RequestParam(name = "contrasena", required = false) String contrasena,
+                           Principal principal,
+                           RedirectAttributes redireccion) {
+        try {
+            pqrsService.eliminarDefinitivamente(id, principal.getName(), contrasena);
+            redireccion.addFlashAttribute("mensajeOk", "Caso borrado definitivamente.");
+            return "redirect:/";
+        } catch (ReglaNegocioException e) {
+            redireccion.addFlashAttribute("mensajeError", e.getMessage());
+            return "redirect:/pqrs/" + id;
+        }
     }
 
     /** Un Operador solicita escalar el caso (M22b, CU-04-HU-03): el Admin lo decide después. */
@@ -321,6 +359,7 @@ public class CasoController {
     private void cargarCaso(Long id, Principal principal, Model model) {
         model.addAttribute("caso", pqrsService.detalle(id, principal.getName()));
         model.addAttribute("usuario", principal.getName());
+        model.addAttribute("casoArchivado", pqrsService.estaArchivadoPor(id, principal.getName()));
         model.addAttribute("automatizacionPropuesta", pqrsService.propuestaAutomatizacion(id).orElse(null));
         model.addAttribute("sugerida", respuestaSugeridaService.sugerir(id).orElse(null));
         model.addAttribute("sugerenciasPlantilla", respuestaSugeridaService.sugerirPlantillas(id));

@@ -37,12 +37,14 @@ public class PlantillaService {
     private final PlantillaRespuestaRepository plantillaRepository;
     private final AdjuntoRepository adjuntoRepository;
     private final TipoConsultaRepository tipoConsultaRepository;
+    private final VerificacionAdminService verificacionAdmin;
 
     public PlantillaService(PlantillaRespuestaRepository plantillaRepository, AdjuntoRepository adjuntoRepository,
-                            TipoConsultaRepository tipoConsultaRepository) {
+                            TipoConsultaRepository tipoConsultaRepository, VerificacionAdminService verificacionAdmin) {
         this.plantillaRepository = plantillaRepository;
         this.adjuntoRepository = adjuntoRepository;
         this.tipoConsultaRepository = tipoConsultaRepository;
+        this.verificacionAdmin = verificacionAdmin;
     }
 
     /** Todas las plantillas, agrupadas por categoría y luego por título. */
@@ -116,7 +118,8 @@ public class PlantillaService {
     }
     /** Borra la plantilla junto con los registros de sus adjuntos (un adjunto no puede quedar sin dueño). */
     @Transactional
-    public void eliminar(Long id) {
+    public void eliminar(Long id, String correoAdmin, String contrasena) {
+        verificacionAdmin.verificar(correoAdmin, contrasena);
         PlantillaRespuesta plantilla = buscar(id);
         adjuntoRepository.deleteAll(adjuntoRepository.findByPlantillaId(id));
         plantillaRepository.delete(plantilla);

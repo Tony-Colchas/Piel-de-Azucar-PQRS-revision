@@ -45,7 +45,8 @@ class PqrsBusquedaRepositorioTest {
         Clock reloj = Clock.fixed(Instant.parse("2026-11-04T12:00:00Z"), ZoneId.of("America/Bogota"));
         DiasHabilesService diasHabiles = new DiasHabilesService(festivoRepository, 15);
         // buscar() solo usa pqrsRepository, usuarioRepository, diasHabiles y el reloj; el resto no interviene.
-        servicio = new PqrsService(pqrsRepository, usuarioRepository, null, null, null, diasHabiles, null, null, reloj);
+        servicio = new PqrsService(pqrsRepository, usuarioRepository, null, null, null, null, null, null, null,
+                null, diasHabiles, null, null, null, reloj);
     }
 
     private List<Pqrs> casos(FiltroPqrs filtro, String correo) {
